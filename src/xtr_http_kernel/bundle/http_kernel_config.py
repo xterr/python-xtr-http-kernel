@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Final
 
+from xtr_http_kernel._request_locale import MAX_LOCALE_LENGTH, is_valid_locale
 from xtr_http_kernel.exception.invalid_argument_error import InvalidArgumentError
 
 from .profiler_config import ProfilerConfig
@@ -55,12 +56,26 @@ class HttpKernelConfig:
             included; a request sending more is answered 413. ``None`` reads
             any body. A route taking larger uploads raises its own limit.
         profiler: Whether, and how, requests are profiled; off by default.
+        default_locale: The locale a request is answered in when nothing
+            names another — and the one a locale-aware service refusing a
+            request's locale falls back to.
+        enabled_locales: The locales a request may be answered in, the
+            application's own first choice first. Empty, the default, allows
+            every locale. A route's ``_locale`` outside them is answered 404,
+            and the ``Accept-Language`` header is matched against them.
+        set_locale_from_accept_language: Whether a request's locale is the
+            one its ``Accept-Language`` header asks for, when no route names
+            one. Responses then vary on that header.
+        set_content_language_from_locale: Whether every response carries a
+            ``Content-Language`` header naming the request's locale.
 
     Raises:
         InvalidArgumentError: When ``request_id_header`` is not an HTTP token,
             ``log_channel`` is empty, ``app`` does not hold exactly one
             module and one attribute around a single ``:``, a trusted host
-            names no host, or ``max_body_size`` is not positive.
+            names no host, ``max_body_size`` is not positive, a locale is
+            malformed or longer than 35 characters, or ``default_locale`` is
+            not among non-empty ``enabled_locales``.
     """
 
     request_id_header: str = "X-Request-Id"
@@ -72,6 +87,10 @@ class HttpKernelConfig:
     trusted_hosts: tuple[str, ...] = ()
     max_body_size: int | None = _TEN_MIB
     profiler: ProfilerConfig = field(default_factory=ProfilerConfig)
+    default_locale: str = "en"
+    enabled_locales: tuple[str, ...] = ()
+    set_locale_from_accept_language: bool = False
+    set_content_language_from_locale: bool = False
 
     def __post_init__(self) -> None:
         """Refuse values the lifecycle would silently misread."""
@@ -98,3 +117,25 @@ class HttpKernelConfig:
                 raise InvalidArgumentError(message)
         # Hosts are matched as the client wrote them, which browsers send lowercased.
         object.__setattr__(self, "trusted_hosts", lowered)
+        _check_locales(self.default_locale, self.enabled_locales)
+
+
+def _check_locales(default_locale: str, enabled_locales: tuple[str, ...]) -> None:
+    """Refuse a malformed locale, and a default the enabled locales leave out.
+
+    Raises:
+        InvalidArgumentError: When a locale is malformed or too long, or
+            ``default_locale`` is not among non-empty ``enabled_locales``.
+    """
+    for locale in (default_locale, *enabled_locales):
+        if not is_valid_locale(locale):
+            message = (
+                f"locales must be made of letters, digits, '@', '_', '.' and '-', and at most "
+                f"{MAX_LOCALE_LENGTH} characters long, not {locale!r}"
+            )
+            raise InvalidArgumentError(message)
+    if enabled_locales and default_locale not in enabled_locales:
+        message = (
+            f"default_locale {default_locale!r} must be one of enabled_locales {enabled_locales!r}"
+        )
+        raise InvalidArgumentError(message)

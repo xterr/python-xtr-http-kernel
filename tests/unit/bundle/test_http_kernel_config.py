@@ -81,3 +81,22 @@ def test_a_refused_value_is_an_http_kernel_error_and_a_value_error() -> None:
 
     assert isinstance(raised.value, HttpKernelError)
     assert isinstance(raised.value, ValueError)
+
+
+def test_the_locale_settings_default_to_english_and_every_locale() -> None:
+    config = HttpKernelConfig()
+
+    assert (config.default_locale, config.enabled_locales) == ("en", ())
+    assert not config.set_locale_from_accept_language
+    assert not config.set_content_language_from_locale
+
+
+@pytest.mark.parametrize("locale", ["", "fr FR", "e!n", "a" * 36])
+def test_it_refuses_a_malformed_locale(locale: str) -> None:
+    with pytest.raises(InvalidArgumentError, match="locales"):
+        _ = HttpKernelConfig(enabled_locales=("en", locale))
+
+
+def test_it_refuses_a_default_the_enabled_locales_leave_out() -> None:
+    with pytest.raises(InvalidArgumentError, match=r"default_locale .* enabled_locales"):
+        _ = HttpKernelConfig(default_locale="de", enabled_locales=("en",))

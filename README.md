@@ -387,11 +387,43 @@ The bundle registers these; which ones depend on what is installed and active:
 | `DisallowRobotsIndexingListener` | `ResponseEvent` | always | stamps `X-Robots-Tag: noindex` on every response, when the config turns it on |
 | `ErrorLoggingListener` | `ExceptionEvent` | logging bundle active | writes every uncaught exception to the request channel — `info` for a cancellation, an interrupt or an exit, and for a status below 500 (the caller's doing, so a scanner cannot flood the error log), `critical` otherwise — leaving the response to whoever answers it |
 | `RateLimitHeadersListener` | `ResponseEvent` | rate limiter bundle active | writes the `X-RateLimit-*` headers of the [rate limit](#rate-limits) that speaks for the response — the one a route's limit left on the request's state bag — and makes it private |
+| `LocaleListener` | `RequestEvent` | always | settles the [request's locale](#the-request-locale) on its state bag — the default, or the one `Accept-Language` asks for |
+| `LocaleAwareListener` | `RequestEvent` | always | tells every service tagged `kernel.locale_aware` the request's locale; one refusing it with `ValueError` gets the default |
+| `ContentLanguageListener` | `ResponseEvent` | always | writes `Content-Language` when the config says to, and adds `Accept-Language` to `Vary` when the locale was negotiated |
 
 The request's [logging unit of work](../xtr-logging#units-of-work) is not a listener: the
 logging bundle's `LogUnitParticipant` opens it with the request's unit of work and closes it
 with that unit, so every record made while handling — the request id included — belongs to the
 request.
+
+## The request locale
+
+Every request is answered in one locale, kept on its state bag under `locale`
+(`request.state.locale`) and told to every service implementing `LocaleAwareInterface` from
+xtr-translation-contracts — the bundle tags them `kernel.locale_aware` itself. Such a service
+keeps the locale in a context variable, so concurrent requests never see each other's.
+
+- **The default** — `default_locale`, for every request nothing else names a locale for.
+- **The client's** — with `set_locale_from_accept_language`, the language the
+  `Accept-Language` header wants most among `enabled_locales` (or as asked, when none is
+  enabled). The response then carries `Vary: Accept-Language`, whatever the header said.
+- **The route's** — a route with a `_locale` path parameter and the `RouteLocale` dependency
+  names its locale outright, overriding the header, and its response no longer varies on it:
+
+```python
+from fastapi import APIRouter
+from xtr_http_kernel.routing import RouteLocale
+
+localized = APIRouter(prefix="/{_locale}", dependencies=[RouteLocale()])
+```
+
+A route's locale outside non-empty `enabled_locales`, malformed, or longer than 35 characters
+is answered 404. The locale settles in a `RequestEvent` listener, before routing; a route's
+`_locale` is only known after it, which is why it is a dependency. With
+`set_content_language_from_locale`, every response names its language in `Content-Language`
+(`fr_CH` as `fr-CH`) unless the application set one. The bundle publishes the default and the
+enabled locales as the `http_kernel.default_locale` and `http_kernel.enabled_locales`
+parameters, for another bundle to follow.
 
 ## Rate limits
 
@@ -684,11 +716,16 @@ default:
 | `trusted_hosts` | `()` | the hosts a request may name — `"shop.test"`, `"*.shop.test"`, an address; any other is answered 400. Empty lets every host through |
 | `max_body_size` | `10485760` | the most bytes of a request body read, uploads included (10 MiB); more is answered 413. `None` reads any body |
 | `profiler` | `ProfilerConfig()` | whether and how requests are profiled — off by default; see [Profiler](#profiler) |
+| `default_locale` | `"en"` | the locale a request is answered in when nothing names another; see [The request locale](#the-request-locale) |
+| `enabled_locales` | `()` | the locales a request may be answered in, the first choice first; empty allows every locale |
+| `set_locale_from_accept_language` | `False` | answer in the language `Accept-Language` asks for, among `enabled_locales` |
+| `set_content_language_from_locale` | `False` | name the request's locale in a `Content-Language` header on every response |
 
 The constructor refuses values the lifecycle would silently misread: a `request_id_header` that
 is not an HTTP token, an empty `log_channel`, an `app` that is not exactly one module and one
-attribute around a single `:`, or a trusted host that names no host, each raise
-`InvalidArgumentError` — also a `ValueError`.
+attribute around a single `:`, a trusted host that names no host, a malformed locale, or a
+`default_locale` that non-empty `enabled_locales` leave out, each raise `InvalidArgumentError`
+— also a `ValueError`.
 
 `trusted_hosts` is matched against the `Host` header lowercased, port left out. A request
 naming another host — or a `Host` header that names none — is answered `400 Invalid host

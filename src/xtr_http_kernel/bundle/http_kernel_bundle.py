@@ -11,6 +11,7 @@ the response as HTTP messages.
 
 from __future__ import annotations
 
+from collections.abc import Sequence  # noqa: TC003 — the container reads factory annotations
 from typing import TYPE_CHECKING, Final, cast, final, override
 
 # ServiceKey stays a runtime import: it annotates a factory parameter the
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Final, cast, final, override
 from xtr_dependency_injection import (
     Bundle,
     ServiceKey,
+    ServiceLocator,
     as_bundle,
     bundle_active,
     required_bundle,
@@ -27,11 +29,16 @@ from xtr_event_dispatcher.bundle import LISTENER_TAG, EventDispatcherBundle
 # Read at runtime: the container fills factory parameters from annotations.
 from xtr_logging_contracts import LoggerInterface
 from xtr_service_contracts import ContainerInterface  # noqa: TC002 — read at runtime, as above
+from xtr_translation_contracts import LocaleAwareInterface
 
+from xtr_http_kernel._request_locale import LOCALE_AWARE_TAG
 from xtr_http_kernel.event import ExceptionEvent, RequestEvent, ResponseEvent
 from xtr_http_kernel.event_listener import (
+    ContentLanguageListener,
     DisallowRobotsIndexingListener,
     ErrorLoggingListener,
+    LocaleAwareListener,
+    LocaleListener,
     RequestIdListener,
 )
 from xtr_http_kernel.exception import InvalidMiddlewarePriorityError
@@ -61,6 +68,11 @@ __all__ = ["HttpKernelBundle"]
 # The request id settles before the default-priority listeners run, so every
 # record made while handling carries it.
 _REQUEST_ID_PRIORITY: Final = 4096
+
+# The locale settles before the default-priority listeners run, and the services
+# working in it are told right after.
+_LOCALE_PRIORITY: Final = 16
+_LOCALE_AWARE_PRIORITY: Final = 15
 
 
 @final
@@ -100,6 +112,7 @@ class HttpKernelBundle(Bundle[HttpKernelConfig]):
 
         builder.register_attribute_for_autoconfiguration(route_resources_of, register_resource)
         builder.register_attribute_for_autoconfiguration(routes_files_of, register_routes_file)
+        _ = builder.register_for_autoconfiguration(LocaleAwareInterface).add_tag(LOCALE_AWARE_TAG)
         builder.add_compiler_pass(RouteRegistryPass(resources, files))
         builder.add_compiler_pass(ProfilerPass())
 
@@ -161,6 +174,7 @@ class HttpKernelBundle(Bundle[HttpKernelConfig]):
             .set_argument("enabled", config.disallow_search_indexing)
             .add_tag(LISTENER_TAG, event=ResponseEvent, method="on_response")
         )
+        _register_locale(config, services, builder)
         if bundle_active(builder, "logging"):
             # Needs xtr-logging, which the logging bundle being active proves installed.
             from ._profiler_logging import register_debug_handler  # noqa: PLC0415
@@ -209,6 +223,77 @@ class HttpKernelBundle(Bundle[HttpKernelConfig]):
         _ = builder.get_definition(MiddlewareStack).set_argument(
             "keys", tuple(key for _, _, key in entries)
         )
+        _ = builder.get_definition(LocaleAwareListener).set_argument(
+            "names", _alias_locale_aware(builder)
+        )
+
+
+def _register_locale(
+    config: HttpKernelConfig, services: ServiceConfigurator, builder: ContainerBuilder
+) -> None:
+    """Register the listeners settling each request's locale, and publish the locale settings.
+
+    The parameters let another bundle — translation — follow the same default and enabled
+    locales without reading this bundle's configuration.
+    """
+    builder.set_parameter("http_kernel.default_locale", config.default_locale)
+    builder.set_parameter("http_kernel.enabled_locales", list(config.enabled_locales))
+    _ = (
+        services.set(LocaleListener)
+        .set_argument("default_locale", config.default_locale)
+        .set_argument("enabled_locales", config.enabled_locales)
+        .set_argument("use_accept_language", config.set_locale_from_accept_language)
+        .add_tag(LISTENER_TAG, event=RequestEvent, method="on_request", priority=_LOCALE_PRIORITY)
+    )
+    _ = (
+        services.set(_locale_aware_listener)
+        .set_argument("default_locale", config.default_locale)
+        .set_argument("names", [])
+        .add_tag(
+            LISTENER_TAG,
+            event=RequestEvent,
+            method="on_request",
+            priority=_LOCALE_AWARE_PRIORITY,
+        )
+    )
+    _ = (
+        services.set(ContentLanguageListener)
+        .set_argument("enabled", config.set_content_language_from_locale)
+        .add_tag(LISTENER_TAG, event=ResponseEvent, method="on_response")
+    )
+
+
+def _alias_locale_aware(builder: ContainerBuilder) -> list[str]:
+    """Alias every ``kernel.locale_aware`` service under the interface, and return the qualifiers.
+
+    A service decorating another is left out: it answers as the service it
+    decorates, which carries the tag itself.
+    """
+    names: list[str] = []
+    for service, qualifier in builder.find_tagged_service_ids(LOCALE_AWARE_TAG):
+        if builder.get_definition(service, qualifier).decorates is not None:
+            continue
+        name = f"{LOCALE_AWARE_TAG}.{len(names)}"
+        builder.set_alias(
+            LocaleAwareInterface, service, alias_qualifier=name, target_qualifier=qualifier
+        )
+        names.append(name)
+    return names
+
+
+async def _locale_aware_listener(
+    default_locale: str,
+    services: ServiceLocator[LocaleAwareInterface],
+    names: Sequence[str],
+) -> LocaleAwareListener:
+    """Provide the listener telling every locale-aware service the request's locale.
+
+    Args:
+        default_locale: The locale a service refusing the request's is told instead.
+        services: The tagged services, built only when this is.
+        names: Their qualifiers, written by the bundle's ``process`` hook.
+    """
+    return LocaleAwareListener(default_locale, [await services.get(name) for name in names])
 
 
 async def _middleware_stack(

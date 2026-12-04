@@ -11,12 +11,14 @@ between the two — the registry — and the errors the mount refuses with.
 from __future__ import annotations
 
 from .exception import InvalidArgumentError, RouteConflictError, RoutingError
+from .route_locale import RouteLocale
 from .route_registry import ROUTE_REGISTRY_PARAMETER, RouteRegistry
 
 __all__ = [
     "ROUTE_REGISTRY_PARAMETER",
     "InvalidArgumentError",
     "RouteConflictError",
+    "RouteLocale",
     "RouteRegistry",
     "RoutingError",
 ]
