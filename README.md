@@ -917,6 +917,34 @@ method at the path shape of one the application declared — parameters told apa
 by name; and two contributed routes answering one method and path, the second of which no
 request could ever reach.
 
+### Finding where a route is mounted
+
+A routes file may move a package's routes under a prefix or rename them, so a package naming a
+route of its own — in a redirect, a link, a published description — finds it by the endpoint
+function it calls, not by its name or the path it was declared at. `paths_by_endpoint`, from
+`xtr_http_kernel.routing`, maps the endpoint of every route of an application to the path it is
+served at, prefixes applied:
+
+```python
+from fastapi import APIRouter, FastAPI
+from xtr_http_kernel.routing import paths_by_endpoint
+
+
+async def status() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+router = APIRouter()
+router.add_api_route("/status", status, methods=["GET"])
+app = FastAPI()
+app.include_router(router, prefix="/my-addon")  # what the application's routes file does
+
+assert paths_by_endpoint(app.routes)[status] == "/my-addon/status"
+```
+
+An endpoint mounted twice keeps its first path, and a route calling no endpoint — a mount — is
+left out, so an endpoint missing from the map is one no routes file included.
+
 ## Router commands
 
 With a console bundle active, three commands read the application without serving it — every
@@ -1035,7 +1063,7 @@ xtr_http_kernel/
 ├── rate_limiter/                   RateLimited, when xtr-rate-limiter is installed
 ├── profiler/                       Profiler, Profile, FileProfilerStorage
 ├── data_collector/                 the collector contracts, clone_var and the core collectors
-├── routing/                        as_route_resource, as_routes, the registry setup stages from
+├── routing/                        as_route_resource, as_routes, the registry, paths_by_endpoint
 ├── command/                        debug:router, router:match and api:openapi:export
 ├── exception/                      HttpKernelError, the root of everything this library raises
 └── bundle/                         HttpKernelBundle and HttpKernelConfig

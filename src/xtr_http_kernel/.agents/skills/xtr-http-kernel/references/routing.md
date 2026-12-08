@@ -57,3 +57,7 @@ what.
 - `app.routes`, `app.url_path_for(name)` and the API description hold everything registered,
   right after `setup`.
 - `debug:router` and `router:match` list and match the application like any other route.
+- `paths_by_endpoint(app.routes)`, from `xtr_http_kernel.routing`, maps each route's endpoint
+  function to the path it is served at, prefixes applied: how a package finds a route of its own
+  wherever a routes file moved or renamed it. An endpoint mounted twice keeps its first path; a
+  mount is left out; an endpoint no routes file included is absent.

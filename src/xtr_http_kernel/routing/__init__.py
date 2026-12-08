@@ -5,12 +5,16 @@ Routing is never imported automatically. A package declares route resources —
 an ``APIRouter`` with native framework routes — and the application's routes
 files include them, with the framework's own ``include_router``, while
 ``setup`` mounts the application. This package holds what the scan carries
-between the two — the registry — and the errors the mount refuses with.
+between the two — the registry — the errors the mount refuses with, and
+:func:`paths_by_endpoint`, which reads where a mounted application serves
+each endpoint, so a package finds its own routes wherever a routes file put
+them.
 """
 
 from __future__ import annotations
 
 from .exception import InvalidArgumentError, RouteConflictError, RoutingError
+from .mounted_paths import paths_by_endpoint
 from .route_locale import RouteLocale
 from .route_registry import ROUTE_REGISTRY_PARAMETER, RouteRegistry
 
@@ -21,4 +25,5 @@ __all__ = [
     "RouteLocale",
     "RouteRegistry",
     "RoutingError",
+    "paths_by_endpoint",
 ]
