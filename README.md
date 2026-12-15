@@ -603,8 +603,11 @@ services.set(CartCollector).add_tag(
 ```
 
 The tag names the collector, the template showing its panel, and a `priority` — higher first,
-in the toolbar and in the menu; `request` is `335`, `config` is `-255`. The web profiler's README
-says [how a panel template is written](../xtr-web-profiler#writing-a-panel).
+in the toolbar and in the menu; `request` is `335`, `config` is `-255`. The template is
+`"@<bundle name>/<path under the package's templates folder>"`, a name [xtr-jinja](../xtr-jinja)
+resolves: `@shop/collector/cart.html.j2` is `templates/collector/cart.html.j2` of the package whose
+bundle is named `shop`, unless the application keeps a copy in `templates/bundles/shop/`. The web
+profiler's README says [how a panel template is written](../xtr-web-profiler#writing-a-panel).
 
 #### Recording while the request is handled
 

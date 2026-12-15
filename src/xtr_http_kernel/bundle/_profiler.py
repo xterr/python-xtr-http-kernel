@@ -60,7 +60,7 @@ _REQUEST_LATE_PRIORITY: Final = -16384
 _RESPONSE_PRIORITY: Final = -1024
 _TERMINATE_PRIORITY: Final = -4096
 
-_TEMPLATES: Final = "@xtr_web_profiler/collector"
+_TEMPLATES: Final = "@web_profiler/collector"
 _CORE_COLLECTORS: Final = (
     ("request", 335),
     ("time", 330),

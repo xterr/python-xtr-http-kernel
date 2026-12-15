@@ -112,7 +112,7 @@ async def test_a_bundles_collector_joins_the_core_ones_in_priority_order() -> No
     assert names[:3] == ["request", "books", "time"]
     assert names[-1] == "config"
     assert templates.template_of("books") == "@books/books.html.j2"
-    assert templates.template_of("request") == "@xtr_web_profiler/collector/request.html.j2"
+    assert templates.template_of("request") == "@web_profiler/collector/request.html.j2"
     assert [name for name, _ in templates.entries] == names
 
 

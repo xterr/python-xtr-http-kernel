@@ -319,6 +319,8 @@ services.set(CartCollector).add_tag(
 )
 ```
 
+- `template` is `"@<bundle name>/<path under the package's templates folder>"`, resolved by
+  `xtr-jinja`; the panel is written as the `xtr-web-profiler` skill shows.
 - `collect` returns plain data and keeps nothing on the collector: requests run at once.
 - What settles after the response started goes in `late_collect(data, profiled)`
   (`LateDataCollectorInterface`).
