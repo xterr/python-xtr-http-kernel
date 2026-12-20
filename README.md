@@ -101,9 +101,11 @@ variable the application itself sets has no such registration: only the server c
 from reaching the next request, and the flag is how it is asked to. With it on, a context
 variable set before the server started is not seen by a request; pass such a value through the
 application's state. Middleware added after `setup()` runs outside the request's unit of work.
-So does the framework's own handler for an uncaught exception or a 500: it runs after
-`TerminateEvent`, cannot resolve scoped services, and its response gets no `ResponseEvent` — no
-request id header, no session cookie. Answer an error from an `ExceptionEvent` listener instead.
+An uncaught exception no `ExceptionEvent` listener answered is answered inside the lifecycle,
+with the 500 the framework would send, so it carries the request id, the session cookie and
+every other header a `ResponseEvent` listener writes. The application's own handler for `500` or
+`Exception` runs a second time after that, outside the request's unit of work: write it so it
+needs no scoped service — see [Failures nothing answered](#failures-nothing-answered).
 
 ```console
 $ curl -i localhost:8000/books/0262510871
@@ -168,10 +170,11 @@ so at the request or the exception, where nothing has been sent.
 
 `ExceptionEvent` fires only while nothing has been sent. Once the response has started, a
 failure part-way through the body cannot be turned into a response, so the exception goes back
-out as it arrived — turning it into a response is the application's job, not the lifecycle's.
+out as it arrived. Before that, a failure no listener answers is answered by the lifecycle with
+a 500 and then goes back out as well — see [Failures nothing answered](#failures-nothing-answered).
 `FinishRequestEvent` runs on every path, which is what makes it the place to close what a
-request opened; `TerminateEvent` carries the status that actually left, `500` when an
-unanswered exception left before the response started.
+request opened; `TerminateEvent` carries the status that actually left, `500` when a
+cancellation, an interrupt or an exit left before the response started.
 Every path includes a file a server sends whole (`http.response.pathsend`), a client gone
 mid-stream and a request listener that raised. `ResponseEvent` is dispatched once per
 request: when one of its listeners raises, the answer sent in its place goes out without it.
@@ -202,6 +205,39 @@ def keep_it_out_of_the_index(event: ResponseEvent) -> None:
 # …or registered by hand, under the same name.
 dispatcher.add_listener(KernelEvents.RESPONSE, keep_it_out_of_the_index, priority=100)
 ```
+
+### Failures nothing answered
+
+An `Exception` raised before the response started — by the application, by a `RequestEvent`
+listener, or by the response a request listener answered with — is announced to the
+`ExceptionEvent` listeners, which may answer it. One none answered is answered inside the
+lifecycle with the 500 the framework's own error handling would send, chosen the same way:
+
+- when the application runs with `debug=True` (`FastAPI(debug=True)`), the framework's
+  traceback page — HTML for a client accepting `text/html`, plain text otherwise;
+- else the application's handler registered for `500` or `Exception` — the one registered last
+  when both are, as the framework keeps it;
+- else `Internal Server Error` in plain text.
+
+That answer goes through `ResponseEvent` like any other, so it carries the request id, the
+session cookie and every header a response listener writes; `FinishRequestEvent` and
+`TerminateEvent` follow with its status. The exception is then raised on, so the server still
+logs it and a test client that raises application exceptions still raises it.
+
+On its way out, the framework's outermost error handling sees the exception again. It sends
+nothing — the response already left — but it calls the application's handler a second time,
+after `TerminateEvent` and outside the request's unit of work. So a handler for `500` or
+`Exception` must not need scoped services, and must not do anything it cannot do twice. To
+answer a failure with a body of your own, inside the unit of work and exactly once, answer it
+from an `ExceptionEvent` listener.
+
+The traceback page styles itself with an inline `<style>` and folds its frames with an inline
+`<script>`: an enforced content security policy that allows neither blocks both, leaving the
+page unstyled, every frame shown and none foldable. The traceback itself is still readable.
+
+An HTTP exception reaching the lifecycle — raised past the framework's own handling of them —
+is left to the layer it was raised for: a read past `max_body_size` is still answered 413 (see
+[Configure](#configure)). A cancellation, an interrupt or an exit is never answered.
 
 ## What FastAPI already does
 
@@ -738,16 +774,19 @@ it. A health check that addresses the server by IP needs that address listed. Wi
 the URI names the address the server listens on instead — which a firewall matching on the
 host then sees.
 
-A failure nothing answered — no `ExceptionEvent` listener set a response — goes on to the
-application's own error handling, outside the lifecycle: that answer gets no `ResponseEvent`,
-so no request id and no session cookie. Answer failures from an `ExceptionEvent` listener to
-have them.
+A failure nothing answered — no `ExceptionEvent` listener set a response — is answered with a
+500 inside the lifecycle, so that answer gets `ResponseEvent`: the request id, the session
+cookie and every other response header. An application handler for `500` or `Exception`, when
+there is one, builds it, and runs once more outside the lifecycle; see
+[Failures nothing answered](#failures-nothing-answered).
 
 `max_body_size` is enforced outermost, around the lifecycle, so it bounds every read — a firewall
 listener reading a login form before routing as well as the route. A body declared over the
 limit by its `Content-Length`, or sent past it, is answered `413 Content Too Large`. That answer
 leaves from outside the lifecycle: no `ExceptionEvent` is dispatched for it, and
-`TerminateEvent.status_code` is the status the application started with, not the 413. A
+`TerminateEvent.status_code` is the status the application started with, not the 413. A request
+listener's own read past the limit fails that listener, and is announced to the `ExceptionEvent`
+listeners like any failure of one; unanswered, it is left to the 413, not answered 500. A
 failure the server's `send` raises — a socket gone mid-response — is likewise announced to no
 exception listener. FastAPI ignores `Starlette(max_body_size=...)`; to take larger uploads on one
 route, mount a Starlette `Router` or `Route` with its own `max_body_size`, which raises the limit

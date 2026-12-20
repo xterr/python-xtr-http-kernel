@@ -1,9 +1,9 @@
 """The lifecycle middleware on a FastAPI application, driven as a client would.
 
 Requests go straight at the application through an ASGI transport, so the
-suite never binds a socket. ``raise_app_exceptions=False`` lets the framework
-answer an unhandled failure with its 500 instead of re-raising it into the
-test after the response.
+suite never binds a socket. ``raise_app_exceptions=False`` hands back the 500
+an unhandled failure is answered with instead of re-raising it into the test
+after the response.
 """
 
 from __future__ import annotations
@@ -150,13 +150,19 @@ async def test_an_http_exception_is_already_a_response_when_it_reaches_the_lifec
     assert journal == ["request", "response:404", "finish_request", "terminate:404"]
 
 
-async def test_an_unhandled_failure_is_announced_before_the_framework_answers_500() -> None:
+async def test_an_unhandled_failure_is_announced_then_answered_500_through_the_lifecycle() -> None:
     journal: list[str] = []
     async with _client(_application(_journalling_dispatcher(journal))) as client:
         response = await client.get("/boom")
 
     assert response.status_code == 500
-    assert journal == ["request", "exception:RuntimeError", "finish_request", "terminate:500"]
+    assert journal == [
+        "request",
+        "exception:RuntimeError",
+        "response:500",
+        "finish_request",
+        "terminate:500",
+    ]
 
 
 async def test_an_exception_listener_answer_reaches_the_client_instead_of_a_500() -> None:

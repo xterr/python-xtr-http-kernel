@@ -180,6 +180,7 @@ async def test_one_served_request_across_the_events_and_the_route() -> None:
         "terminate",
         "request",
         "exception",
+        "response",
         "finish",
         "terminate",
     ]

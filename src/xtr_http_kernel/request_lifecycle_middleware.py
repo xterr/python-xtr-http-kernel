@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Protocol, cast, final, runtime_checkable
 
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from xtr_dependency_injection.runtime import shielded
 
+from ._server_error import server_error
 from .bridge.served_connection import ServedConnection
 from .event import (
     ExceptionEvent,
@@ -107,8 +109,9 @@ class _Lifecycle:
     def status_sent(self) -> int:
         """The status the response started with, or 500 when it never started.
 
-        What a layer outside the lifecycle did with it — answered 413 in its
-        place, say — is that layer's, and not seen here.
+        A failure nothing answered starts the lifecycle's own 500. What a layer
+        outside the lifecycle did with it — answered 413 in its place, say — is
+        that layer's, and not seen here.
         """
         return self._status_sent if self._status_sent is not None else _SERVER_ERROR
 
@@ -199,8 +202,14 @@ class RequestLifecycleMiddleware:
     reads passes through untouched. A form the served request parsed is
     closed as the request leaves.
 
-    A failure nobody answered propagates as it arrived: turning it into a
-    response is the application's business, not this middleware's. A failure
+    A failure nobody answered — an ``Exception`` raised before the response
+    started, by a request listener, the answer one set or the application
+    alike — is answered here with the 500 the framework's own outermost
+    error handling would send, its head through the response event, and then
+    propagates as it arrived; that outer handling sends nothing more, but
+    calls the application's 500 handler again, outside the unit of work. An
+    HTTP exception is left to the layer outside it was raised for — a read
+    past the body limit, say. A failure
     the server's ``send`` raised — a layer outside answering in the
     application's place, as a body limit answers 413, or a socket gone — is
     no failure of handling: it is announced to no exception listener, and
@@ -297,31 +306,40 @@ class RequestLifecycleMiddleware:
         lifecycle: _Lifecycle,
         connection: ServedConnection,
     ) -> None:
-        request_event = RequestEvent(lifecycle.request, lifecycle.state)
-        _ = await self._dispatcher.dispatch(request_event)
-        answer = request_event.response
-        if answer is not None:
-            await answer(scope, receive, lifecycle.send)
-            return
-        # A listener that read the served request's body drained the wire, so
-        # the application is handed the buffered bytes back; otherwise the
-        # original channel passes through untouched.
-        app_receive = await connection.replay(receive)
+        # A request listener, the answer it set and the application fail alike.
         try:
+            request_event = RequestEvent(lifecycle.request, lifecycle.state)
+            _ = await self._dispatcher.dispatch(request_event)
+            answer = request_event.response
+            if answer is not None:
+                await answer(scope, receive, lifecycle.send)
+                return
+            # A listener that read the served request's body drained the wire, so
+            # the application is handed the buffered bytes back; otherwise the
+            # original channel passes through untouched.
+            app_receive = await connection.replay(receive)
             await self._app(scope, app_receive, lifecycle.send)
         except BaseException as error:
             if lifecycle.failed_sending(error):
                 raise
             exception_event = ExceptionEvent(lifecycle.request, lifecycle.state, error)
             _ = await self._dispatcher.dispatch(exception_event)
+            # Only a failure is answered, and only while nothing was sent: a cancellation,
+            # an interrupt or an exit goes on as it arrived, or timeouts, cancelled tasks
+            # and shutdowns would stop working.
+            if lifecycle.response_started or not isinstance(error, Exception):
+                raise
             answer = exception_event.response
-            # Only a failure is answered: a cancellation, an interrupt or an exit goes on
-            # as it arrived, or timeouts, cancelled tasks and shutdowns would stop working.
-            if (
-                answer is not None
-                and not lifecycle.response_started
-                and isinstance(error, Exception)
-            ):
+            if answer is not None:
                 await answer(scope, receive, lifecycle.send)
                 return
+            # An HTTP exception names its own answer, and one reaching here was raised
+            # past the framework's handling of them — by a read past the body limit
+            # wrapped around the lifecycle, say — so the layer it was raised for answers.
+            if not isinstance(error, HTTPException):
+                # Answered here rather than by the framework's outermost error handling,
+                # so the 500's head goes through the response event like any other.
+                response = await server_error(scope, error)
+                await response(scope, receive, lifecycle.send)
+            # Still raised: the server logs it, a test client raises it.
             raise

@@ -2,9 +2,9 @@
 
 Each journals what it saw into a list a test reads back, and the request
 listener is the one a test steers: whether it reads the served request's
-body — the case the replay receive exists for — and whether it answers
-instead of the application, are both module-level settings the test sets
-before serving.
+body — the case the replay receive exists for — whether it answers
+instead of the application, and whether it fails, are module-level settings
+the test sets before serving.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ANSWER",
     "BODIES",
+    "FAILURE",
     "LIFECYCLE",
     "READ_BODY",
     "SEEN",
@@ -38,6 +39,9 @@ READ_BODY: bool = False
 
 ANSWER: Response | None = None
 """The response the request listener answers with — set by a test before serving."""
+
+FAILURE: Exception | None = None
+"""What the request listener raises — set by a test before serving."""
 
 SEEN: Final[list[str]] = []
 """The path of every request event, in order."""
@@ -51,9 +55,11 @@ LIFECYCLE: Final[list[tuple[str, int]]] = []
 
 @as_event_listener()
 async def watch_the_request(event: RequestEvent) -> None:
-    """Journal the request, reading its body only when a test asks it to."""
+    """Journal the request, reading its body or failing only when a test asks it to."""
     LIFECYCLE.append(("request", id(event.request)))
     SEEN.append(event.request.get_uri().get_path())
+    if FAILURE is not None:
+        raise FAILURE
     if READ_BODY:
         BODIES.append(await event.request.get_body().get_contents())
     if ANSWER is not None:

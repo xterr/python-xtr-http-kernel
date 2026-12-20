@@ -168,6 +168,15 @@ async def test_a_failure_nobody_answered_is_profiled_as_a_500(folder: Path) -> N
     assert chain[0]["message"] == "boom"
 
 
+async def test_a_failure_nobody_answered_names_its_profile_on_the_500(folder: Path) -> None:
+    """The lifecycle's own 500 goes through the response event, so it is profiled there."""
+    async with serving(_application("enabled")) as client:
+        response = await client.get("/boom")
+
+    (entry,) = FileProfilerStorage(folder).find(None, "/boom", 10, None)
+    assert response.headers["x-debug-token"] == entry.token
+
+
 async def test_the_profilers_own_pages_are_not_profiled(folder: Path) -> None:
     async with serving(_application("enabled")) as client:
         response = await client.get("/_profiler/latest")

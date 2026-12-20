@@ -66,13 +66,19 @@ class ServerStateBridge:
 async def serving(
     app: FastAPI,
     on_response_sent: Callable[[], None] | None = None,
+    *,
+    raise_app_exceptions: bool = False,
 ) -> AsyncGenerator[httpx.AsyncClient]:
-    """Serve ``app`` for one application life and yield a client driving it."""
+    """Serve ``app`` for one application life and yield a client driving it.
+
+    The client hands back what was answered to a failure the application
+    raised, unless ``raise_app_exceptions`` asks it to raise the failure instead.
+    """
     async with app.router.lifespan_context(app) as state:
         bridge = ServerStateBridge(
             app, cast("Mapping[str, object] | None", state), on_response_sent
         )
-        transport = httpx.ASGITransport(app=bridge, raise_app_exceptions=False)
+        transport = httpx.ASGITransport(app=bridge, raise_app_exceptions=raise_app_exceptions)
         async with httpx.AsyncClient(transport=transport, base_url="http://served.test") as client:
             yield client
 

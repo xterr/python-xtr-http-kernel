@@ -139,8 +139,8 @@ async def _drive(
         into.append(payload)
 
     async def one_boom(path: str, request_id: str) -> None:
-        # The 500 for an unanswered failure is the framework's own outermost
-        # answer, past the lifecycle — so the id rides in with the request.
+        # The id rides in with the request, so each failing request is named
+        # up front — the batch its log records leave in is looked up by it.
         response = await client.get(path, headers={"X-Request-Id": request_id})
         assert response.status_code == 500
 

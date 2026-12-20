@@ -254,7 +254,15 @@ own task with a copy of the request's context, within 30 seconds; `ResponseEvent
 
 - `set_response` stops the event: the listeners after it do not run.
 - `ExceptionEvent` only fires while nothing has been sent, and only an `Exception` is turned
-  into a response; a cancellation or an interrupt is announced and then carries on out.
+  into a response; a cancellation or an interrupt is announced and then carries on out. A
+  raising `RequestEvent` listener, or a raising response one set, is announced and answered
+  exactly as a failure of the app.
+- An `Exception` no listener answered is answered by the lifecycle with the framework's own 500
+  — the traceback page under `debug=True`, else the app's `500`/`Exception` handler (the last
+  registered), else plain `Internal Server Error` — so it goes through `ResponseEvent` (request
+  id, session cookie, every response header), then is re-raised. That app handler runs a second
+  time, outside the unit of work: it must not need scoped services. An enforced content
+  security policy blocks the traceback page's inline style and script.
 - `ResponseEvent` owns exactly the head, because the body is streamed. A listener wanting a
   body of its own answers at the request or the exception.
 - `KernelEvents.REQUEST`, `.RESPONSE`, `.EXCEPTION`, `.FINISH_REQUEST` and `.TERMINATE` name the
@@ -476,6 +484,9 @@ The routing errors import from `xtr_http_kernel.routing`, under `RoutingError` (
 - Do not use `TestClient`, and do not drive the app without entering its lifespan: no kernel is
   attached, so every marker fails.
 - Do not expect a body on `ResponseEvent`. Answer at `RequestEvent` or `ExceptionEvent` instead.
+- Do not resolve scoped services in an app handler for `500` or `Exception`
+  (`@app.exception_handler(Exception)`): it also runs after the unit of work closed. Answer at
+  `ExceptionEvent` for that.
 - Do not expect `get_parsed_body()` or `get_uploaded_files()` to answer on the message an event
   carries before its body stream has been read: the container materialises the parsed side of an
   injected message, and a listener reads the stream first.

@@ -63,9 +63,8 @@ def event_dispatcher_config() -> EventDispatcherConfig:
 
 @configure
 def http_kernel_config() -> HttpKernelConfig:
-    # Inbound ids trusted: a failing request's 500 is the framework's own,
-    # past the lifecycle, so the only way a test can name the request its
-    # log batch belongs to is to send the id in with it.
+    # Inbound ids trusted: a test names each failing request up front by
+    # sending its id in with it, then finds that id on the request's log batch.
     return HttpKernelConfig(trust_request_id=True)
 
 
