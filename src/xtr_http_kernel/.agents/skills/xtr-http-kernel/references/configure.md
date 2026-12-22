@@ -23,7 +23,7 @@ def http_kernel() -> HttpKernelConfig:
 | `log_channel` | `"request"` | the logging channel the error listener writes to |
 | `middleware_priority` | `0` | where the lifecycle middleware sits among the contributed factories, highest outermost |
 | `app` | `None` | the `"package.module:app"` string the router commands load the application from |
-| `trusted_hosts` | `()` | the hosts a request may name (`"shop.test"`, `"*.shop.test"`, an address), matched lowercased; any other gets 400 before the lifecycle. Empty lets every host through |
+| `trusted_hosts` | `()` | the hosts a request may name (`"shop.test"`, `"*.shop.test"`, an address), lowercased and matched against the `Host` header as sent (a capitalised one matches none); any other gets 400 before the lifecycle. Empty lets every host through |
 | `max_body_size` | `10485760` | the most bytes of a body read (10 MiB), uploads included; more gets 413 from outside the lifecycle (no `ExceptionEvent`). `None` reads any body; a Starlette `Route(max_body_size=...)` raises it for one route |
 
 ## What the constructor refuses

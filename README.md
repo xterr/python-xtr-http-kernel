@@ -766,7 +766,9 @@ attribute around a single `:`, a trusted host that names no host, a malformed lo
 `default_locale` that non-empty `enabled_locales` leave out, each raise `InvalidArgumentError`
 — also a `ValueError`.
 
-`trusted_hosts` is matched against the `Host` header lowercased, port left out. A request
+`trusted_hosts` entries are lowercased, and matched against the `Host` header as the client
+sent it, port left out: a browser always sends the host in lowercase, and a `Host` header
+written in capitals matches no entry. A request
 naming another host — or a `Host` header that names none — is answered `400 Invalid host
 header` just outside the lifecycle, so none of its events run and no request id is minted for
 it. A health check that addresses the server by IP needs that address listed. Without

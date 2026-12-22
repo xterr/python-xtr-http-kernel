@@ -49,8 +49,10 @@ class HttpKernelConfig:
             load the application from, when they need one.
         trusted_hosts: The hosts a request may name in its ``Host`` header —
             exact names, ``*.example.com`` for every subdomain, addresses (a
-            long one in brackets) — matched lowercased; any other host is
-            answered 400 before the lifecycle starts. Empty, the default, lets
+            long one in brackets) — lowercased, and matched against the
+            ``Host`` header as the client sent it, so a header written in
+            capitals matches none; any other host is answered 400 before the
+            lifecycle starts. Empty, the default, lets
             every host through.
         max_body_size: The most bytes of a request body read, uploads
             included; a request sending more is answered 413. ``None`` reads
